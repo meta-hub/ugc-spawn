@@ -1,0 +1,8 @@
+[resource]
+description = "Character select and spawning. Players pick a character on join and keep it for the session."
+version = "0.1.0"
+
+[scripts]
+shared = ["config.lua"]
+server = ["server.lua"]
+client = ["client.lua"]
