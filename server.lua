@@ -28,7 +28,11 @@ Events.on("spawn:selected", function(ctx, id)
     chosen[ctx.source] = character.id
     local points = Config.spawnPoints
     local point = #points > 0 and points[math.random(#points)] or nil
-    Net.toClient(ctx.source, "spawn:apply", character, point)
+    Net.toClient(ctx.source, "spawn:apply", character)
+    if point then
+        -- Jumps are the server's: a client moving itself would be refused.
+        Players.teleport(ctx.source, point)
+    end
     Events.emit("spawn:playerSpawned", ctx.source, character.id)
 end)
 
