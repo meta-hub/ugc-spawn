@@ -6,10 +6,7 @@ Events.on("spawn:choose", function(_, characters)
     Net.toServer("spawn:selected", characters[1].id)
 end)
 
--- The server places the player at a spawn point itself (Players.teleport).
-Events.on("spawn:apply", function(_, character)
-    local player = PLAYER.PlayerId()
-    if character.model then
-        PLAYER.SetPlayerModel(player, character.model) -- waits until the model is loaded
-    end
-end)
+-- The server places the player at a spawn point itself (Players.teleport) and
+-- then sends "spawn:apply". Applying character.model there waits for N53: GTA VI
+-- has no PLAYER_ID, and SET_PLAYER_MODEL is typed with a 32-bit Hash while model
+-- keys are 64-bit, so the right call has to be found on the game PC first.
