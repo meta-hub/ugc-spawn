@@ -1,12 +1,243 @@
--- Client half of character select. Runs once the in-game client lands (M2.5);
--- the selection screen is drawn by the UI layer (M4).
+-- Client half of character selection. The page (ui/select.html) is a black
+-- cover while a known player gets their model and place back, and the list of
+-- models for a new one. Without the page host (a headless client) the player
+-- keeps the server's spawn model, or the one they had.
 
-Events.on("spawn:choose", function(_, characters)
-    -- Until the UI layer exists, pick the first character.
-    Net.toServer("spawn:selected", characters[1].id)
+local RESTORE_MS = 20000 -- longest the cover stays after arriving
+local PAGE_MS = 10000    -- longest to wait for the page to load
+local SETTLE_MS = 500    -- for a new body to find its feet
+
+local pageReady = false
+local choosing           -- the open selection, or nil
+
+-- A model's key from its name or "0x...".
+local function keyOf(model)
+    if model:match("^0[xX]%x+$") then
+        return math.tointeger(tonumber(model))
+    end
+    return Hash.modelKey(model)
+end
+
+local function cover(on)
+    UI.send({ type = "cover", on = on })
+end
+
+local function say(text)
+    Events.emit("chat:add", { author = "server", text = text })
+end
+
+-- The selection ------------------------------------------------------------
+
+-- In front of where they stood when it opened. Turning turns them, not the
+-- camera, so nothing around them gets in between.
+local function aim(c)
+    local at = c.at
+    CAM.SetCamCoord(c.cam, {
+        x = at.x - c.distance * math.sin(c.front),
+        y = at.y + c.distance * math.cos(c.front),
+        z = at.z + 0.15 * c.distance,
+    }, false)
+    CAM.PointCamAtCoord(c.cam, at)
+end
+
+-- Keeps the player still and safe while they choose.
+local function hold(on)
+    local ped = PLAYER.PlayerPedId()
+    ENTITY.FreezeEntityPosition(ped, on)
+    ENTITY.SetEntityInvincible(ped, on)
+end
+
+local function finish()
+    local c = choosing
+    choosing = nil
+    if not c then
+        return
+    end
+    UI.focus(false)
+    UI.send({ type = "hide" })
+    if c.cam then
+        CAM.RenderScriptCams(false, false, 0, false, false, 0)
+        CAM.DestroyCam(c.cam, false)
+    end
+    hold(false)
+end
+
+-- Becomes the last model asked for, one at a time; those asked for in
+-- between are skipped.
+local function change(c, model)
+    c.wanted = model
+    if c.busy then
+        return
+    end
+    if model == c.model then
+        c.wanted = nil
+        return UI.send({ type = "shown", model = model })
+    end
+    c.busy = true
+    while choosing == c and c.wanted do
+        local now = c.wanted
+        c.wanted = nil
+        local ok, err = pcall(function()
+            LocalPlayer.setModel(keyOf(now))
+        end)
+        if ok and choosing == c and not c.wanted then
+            -- Bodies differ in height: left free, this one is put on the
+            -- ground, and the camera follows its middle.
+            Thread.sleep(SETTLE_MS)
+        end
+        if choosing ~= c then
+            break
+        end
+        pcall(hold, true)
+        if ok then
+            c.model = now
+            if c.cam and c.at then
+                c.at.z = ENTITY.GetEntityCoords(PLAYER.PlayerPedId(), true).z
+                aim(c)
+            end
+        end
+        UI.send({ type = ok and "shown" or "failed", model = now, error = not ok and tostring(err) or nil })
+    end
+    c.busy = false
+end
+
+local function choose(current)
+    if choosing then
+        return
+    end
+    local ped = PLAYER.PlayerPedId()
+    if ENTITY.IsEntityDead(ped) or PED.IsPedInAnyVehicle(ped, false, false, false) then
+        return say("You can only change character on foot.")
+    end
+    local c = { before = current, model = current, distance = 3.2 }
+    choosing = c
+    local waited = 0
+    while not pageReady do
+        if waited >= PAGE_MS then
+            choosing = nil
+            Log.warn("the character page didn't load: keeping the current character")
+            return
+        end
+        Thread.sleep(100)
+        waited = waited + 100
+    end
+    local ok, err = pcall(function()
+        hold(true)
+        c.at = ENTITY.GetEntityCoords(ped, true)
+        c.front = ENTITY.GetEntityHeading(ped)
+        c.cam = CAM.CreateCamera(Hash.joaat("DEFAULT_SCRIPTED_CAMERA"), true)
+        CAM.SetCamFov(c.cam, 45.0)
+        aim(c)
+        CAM.RenderScriptCams(true, false, 0, false, false, 0)
+    end)
+    if not ok then
+        -- Choosing works without the camera.
+        Log.warn("the character camera: " .. tostring(err))
+    end
+    UI.send({ type = "choose", current = current })
+    UI.focus(true)
+    cover(false)
+end
+
+local pageDid = {}
+
+function pageDid.ready()
+    pageReady = true
+end
+
+function pageDid.preview(data)
+    if choosing and type(data.model) == "string" then
+        change(choosing, data.model)
+    end
+end
+
+function pageDid.turn(data)
+    local c = choosing
+    if c and c.cam and c.at and math.type(data.angle) and math.type(data.zoom) then
+        local me = PLAYER.PlayerPedId()
+        ENTITY.SetEntityHeading(me, ENTITY.GetEntityHeading(me) + data.angle)
+        c.distance = math.min(8.0, math.max(1.2, c.distance * data.zoom))
+        aim(c)
+    end
+end
+
+function pageDid.play(data)
+    local c = choosing
+    if c and not c.busy and c.model and c.model == data.model then
+        finish()
+        Net.toServer("spawn:chosen", c.model)
+    end
+end
+
+-- Only someone who already has a character can leave without one.
+function pageDid.cancel()
+    local c = choosing
+    if not c or not c.before then
+        return
+    end
+    if c.busy or c.model ~= c.before then
+        change(c, c.before)
+        while choosing == c and c.busy do
+            Thread.sleep(50)
+        end
+    end
+    if choosing == c then
+        finish()
+    end
+end
+
+Events.on("ui:message", function(_, data)
+    local act = type(data) == "table" and pageDid[data.type]
+    if act then
+        act(data)
+    end
 end)
 
--- The server places the player at a spawn point itself (Players.teleport) and
--- then sends "spawn:apply". Applying character.model there waits for N53: GTA VI
--- has no PLAYER_ID, and SET_PLAYER_MODEL is typed with a 32-bit Hash while model
--- keys are 64-bit, so the right call has to be found on the game PC first.
+Events.on("player:died", finish)
+Events.on("resource:stopping", finish)
+
+-- Arriving -----------------------------------------------------------------
+
+UI.open("ui/select.html")
+-- Started while the game loads, so the cover is there before the world is.
+local known, loading = pcall(DLC.GetIsLoadingScreenActive)
+if known and loading then
+    cover(true)
+end
+
+Events.on("player:spawned", function()
+    Net.toServer("spawn:ready")
+    Thread.sleep(RESTORE_MS)
+    cover(false)
+end)
+
+Events.on("spawn:choose", function(_, current)
+    choose(current)
+    cover(false)
+end)
+
+Events.on("spawn:restore", function(_, model)
+    local ok, err = pcall(function()
+        LocalPlayer.setModel(keyOf(model))
+    end)
+    if not ok then
+        Log.warn(("can't be %s again: %s"):format(model, tostring(err)))
+    end
+    Net.toServer("spawn:restored")
+end)
+
+-- The server has sent them to their place; a far one holds them until the
+-- ground there has loaded.
+Events.on("spawn:placed", function(_, pos)
+    local waited = 0
+    while pos and waited < RESTORE_MS do
+        local at = ENTITY.GetEntityCoords(PLAYER.PlayerPedId(), true)
+        if (at.x - pos.x) ^ 2 + (at.y - pos.y) ^ 2 < 25 then
+            break
+        end
+        Thread.sleep(100)
+        waited = waited + 100
+    end
+    Thread.sleep(pos and 2000 or 0)
+    cover(false)
+end)

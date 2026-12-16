@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:">
+<link rel="stylesheet" href="select.css">
+</head>
+<body>
+<div id="cover" hidden></div>
+<div id="stage" hidden></div>
+<main id="panel" hidden>
+  <h1>Choose your character</h1>
+  <input id="search" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Search, or type a model name">
+  <div id="groups"></div>
+  <p id="count"></p>
+  <ol id="list"></ol>
+  <p id="status"></p>
+  <div id="actions">
+    <button id="play" type="button" disabled>Play</button>
+    <button id="cancel" type="button">Cancel</button>
+  </div>
+  <p id="help">Up and Down to browse, Enter to play. Drag to turn, scroll to zoom.</p>
+</main>
+<script src="models.js"></script>
+<script src="select.js"></script>
+</body>
+</html>

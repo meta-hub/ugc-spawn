@@ -1,0 +1,45 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { font: 15px/1.35 "Segoe UI", system-ui, sans-serif; color: #f4f6f8; user-select: none; }
+
+#cover { position: absolute; inset: 0; background: #000; z-index: 2; }
+#stage { position: absolute; inset: 0; cursor: grab; }
+#stage:active { cursor: grabbing; }
+
+#panel {
+  position: absolute; left: 24px; top: 24px; bottom: 24px; width: min(380px, 40vw);
+  display: flex; flex-direction: column; gap: 10px; padding: 18px;
+  background: #0b141dee; border: 1px solid #ffffff22; border-radius: 10px;
+}
+h1 { margin: 0; font-size: 20px; font-weight: 600; }
+p { margin: 0; }
+#search {
+  padding: 8px 10px; border-radius: 6px; border: 1px solid #ffffff33;
+  background: #00000055; color: inherit; font: inherit; outline: 0;
+}
+#search:focus { border-color: #8fd3ff; }
+#search::placeholder { color: #ffffff77; }
+
+button { font: inherit; color: inherit; cursor: pointer; border-radius: 6px; border: 1px solid #ffffff22; background: #ffffff14; }
+button:hover { background: #ffffff26; }
+#groups { display: flex; flex-wrap: wrap; gap: 6px; }
+#groups button { padding: 3px 10px; font-size: 13px; }
+#groups button.on { background: #8fd3ff; border-color: #8fd3ff; color: #0b141d; }
+
+#count, #help { font-size: 12px; color: #ffffff99; }
+#list { flex: 1; margin: 0; padding: 0; list-style: none; overflow-y: auto; }
+#list::-webkit-scrollbar { width: 8px; }
+#list::-webkit-scrollbar-thumb { background: #ffffff33; border-radius: 4px; }
+#list li { padding: 5px 10px; border-radius: 6px; cursor: pointer; }
+#list li:hover { background: #ffffff14; }
+#list li.on { background: #8fd3ff33; box-shadow: inset 3px 0 #8fd3ff; }
+#list small { display: block; font-size: 11px; color: #ffffff80; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+#status { min-height: 20px; font-size: 13px; color: #8fd3ff; }
+#status.bad { color: #ff9b8f; }
+#actions { display: flex; gap: 8px; }
+#actions button { flex: 1; padding: 10px; font-weight: 600; }
+#play { background: #8fd3ff; border-color: #8fd3ff; color: #0b141d; }
+#play:hover { background: #b4e2ff; }
+#play:disabled { opacity: .4; cursor: default; }
