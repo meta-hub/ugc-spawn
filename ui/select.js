@@ -111,8 +111,10 @@ const leave = () => { if (!cancel.hidden) { clearTimeout(timer); ugc.send({ type
 play.addEventListener("click", confirm)
 cancel.addEventListener("click", leave)
 
+let escaping = false
 window.addEventListener("keydown", event => {
-    if (panel.hidden) return
+    // An input method's own keys choose and cancel what it is composing.
+    if (panel.hidden || event.isComposing || event.keyCode === 229) return
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }[event.key]
     if (step && shownList.length) {
         const at = shownList.indexOf(picked)
@@ -122,7 +124,9 @@ window.addEventListener("keydown", event => {
         // A name typed in full is tried first, then played.
         if (picked && picked === worn) confirm()
         else if (shownList.length && !shownList.includes(picked)) pick(shownList[0])
-    } else if (event.key !== "Escape") {
+    } else if (event.key === "Escape") {
+        escaping = true
+    } else {
         return
     }
     event.preventDefault()
@@ -130,7 +134,9 @@ window.addEventListener("keydown", event => {
 // On the way up: the game gets the keyboard back, and would take an Escape
 // still held down as its own and pause.
 window.addEventListener("keyup", event => {
-    if (event.key === "Escape" && !panel.hidden) leave()
+    if (event.key !== "Escape" || !escaping) return
+    escaping = false
+    if (!panel.hidden) leave()
 })
 
 // Turning and zooming, at most one message a frame.
