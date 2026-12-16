@@ -14,12 +14,17 @@
   <div id="groups"></div>
   <p id="count"></p>
   <ol id="list"></ol>
+  <div id="outfits" hidden>
+    <button id="previous" type="button" aria-label="Previous outfit">&#9664;</button>
+    <span id="outfit"></span>
+    <button id="next" type="button" aria-label="Next outfit">&#9654;</button>
+  </div>
   <p id="status"></p>
   <div id="actions">
     <button id="play" type="button" disabled>Play</button>
     <button id="cancel" type="button">Cancel</button>
   </div>
-  <p id="help">Up and Down to browse, Enter to play. Drag to turn, scroll to zoom.</p>
+  <p id="help">Up and Down to browse, Left and Right to change outfit, Enter to play. Drag to turn, scroll to zoom.</p>
 </main>
 <script src="models.js"></script>
 <script src="select.js"></script>

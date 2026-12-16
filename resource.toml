@@ -1,6 +1,6 @@
 [resource]
-description = "Character selection: a new player picks any ped model, and comes back as it, where they left. /character picks again."
-version = "0.2.0"
+description = "Character selection: a new player picks any ped model and outfit, and comes back as they were, where they left. /character picks again."
+version = "0.3.0"
 
 [scripts]
 server = ["server.lua"]

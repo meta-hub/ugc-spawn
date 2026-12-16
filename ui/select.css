@@ -36,6 +36,10 @@ button:hover { background: #ffffff26; }
 #list li.on { background: #8fd3ff33; box-shadow: inset 3px 0 #8fd3ff; }
 #list small { display: block; font-size: 11px; color: #ffffff80; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+#outfits { display: flex; align-items: center; gap: 8px; }
+#outfits span { flex: 1; text-align: center; }
+#outfits button { padding: 5px 14px; }
+
 #status { min-height: 20px; font-size: 13px; color: #8fd3ff; }
 #status.bad { color: #ff9b8f; }
 #actions { display: flex; gap: 8px; }
