@@ -10,6 +10,15 @@ local SETTLE_MS = 500    -- for a new body to find its feet
 local pageReady = false
 local choosing           -- the open selection, or nil
 
+-- This resource owns the player's character while it is running.
+local storySwitch = Hash.joaat("INPUT_SWITCH_CHARACTER")
+Thread.spawn(function()
+    while true do
+        PAD.DisableControlAction(0, storySwitch, false)
+        Thread.sleep(0)
+    end
+end)
+
 -- A model's key from its name or "0x...".
 local function keyOf(model)
     if model:match("^0[xX]%x+$") then
