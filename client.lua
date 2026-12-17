@@ -1,14 +1,26 @@
--- Client half of character selection. The page (ui/select.html) is a black
--- cover while a known player gets their model and place back, and the list of
--- models for a new one. Without the page host (a headless client) the player
--- keeps the server's spawn model, or the one they had.
+-- Client half of choosing a character and a spawn point. The page
+-- (ui/select.html) covers the game while it loads, then offers the choice with
+-- last time's already made, and covers the trip to the place picked. Without
+-- the page host (a headless client) last time's choice is made again; a new
+-- player keeps the server's spawn model and place.
 
 local RESTORE_MS = 20000 -- longest the cover stays after arriving
 local PAGE_MS = 10000    -- longest to wait for the page to load
 local SETTLE_MS = 500    -- for a new body to find its feet
 
+-- Finding the ground at a spawn point without a height, as /tpw does: it only
+-- loads for a player near it, so they come down in steps until it is there.
+local HEIGHTS = { 300.0, 200.0, 120.0, 60.0, 30.0, 10.0 } -- server.lua allows this many
+local PROBE = 1000.0     -- where the search for the ground starts
+local STAND = 1.0        -- a player's middle above their feet
+local SEARCH_MS = 2000   -- how long to search from each height
+local LAST_MS = 5000     -- and from the lowest
+local ARRIVE_MS = 5000   -- longest to wait for the last move
+local STEP_MS = 100
+
 local pageReady = false
 local choosing           -- the open selection, or nil
+local travelling = false -- on the way to the place picked, behind the cover
 
 -- This resource owns the player's character while it is running.
 local storySwitch = Hash.joaat("INPUT_SWITCH_CHARACTER")
@@ -77,19 +89,32 @@ local function hold(on)
     ENTITY.SetEntityInvincible(ped, on)
 end
 
-local function finish()
+-- Ends the choice. On the way to a spawn point the page stays up, covering
+-- the trip, and the player is held still until `reveal`.
+local function finish(leaving)
     local c = choosing
     choosing = nil
     if not c then
         return
     end
+    travelling = leaving == true
     UI.focus(false)
-    UI.send({ type = "hide" })
+    UI.send({ type = travelling and "travel" or "hide" })
     if c.cam then
         CAM.RenderScriptCams(false, false, 0, false, false, 0)
         CAM.DestroyCam(c.cam, false)
     end
-    hold(false)
+    if not travelling then
+        hold(false)
+    end
+end
+
+-- They are where they chose to be: show them.
+local function reveal()
+    travelling = false
+    pcall(hold, false)
+    UI.send({ type = "hide" })
+    cover(false)
 end
 
 local function shown(c)
@@ -140,32 +165,77 @@ local function change(c, model, outfit)
     c.busy = false
 end
 
-local function choose(current)
+-- Waits until `done` returns true, or too long.
+local function within(longest, done)
+    local waited = 0
+    while not done() do
+        if waited >= longest then
+            return false
+        end
+        Thread.sleep(STEP_MS)
+        waited = waited + STEP_MS
+    end
+    return true
+end
+
+local function onFoot()
+    local ped = PLAYER.PlayerPedId()
+    return not ENTITY.IsEntityDead(ped) and not PED.IsPedInAnyVehicle(ped, false, false, false)
+end
+
+-- Becomes who they were last time: in other clothes rather than as someone
+-- else. Whether it worked.
+local function become(model, outfit)
+    local ok, err = pcall(function()
+        LocalPlayer.setModel(keyOf(model), outfit)
+    end)
+    if not ok and outfit then
+        Log.warn(("can't be %s again in the same outfit: %s"):format(model, tostring(err)))
+        return become(model, nil)
+    end
+    if not ok then
+        Log.warn(("can't be %s again: %s"):format(model, tostring(err)))
+    end
+    return ok
+end
+
+-- `ask` is what server.lua's `ask` sends: what they chose last, and from what.
+-- While `arriving` they must choose, and pick a spawn point too.
+local function choose(ask)
     if choosing then
         return
     end
-    local ped = PLAYER.PlayerPedId()
-    if ENTITY.IsEntityDead(ped) or PED.IsPedInAnyVehicle(ped, false, false, false) then
-        return say("You can only change character on foot.")
-    end
-    local c = { before = current, model = current, outfits = {}, distance = 3.2 }
-    if current then
-        c.outfit, c.outfits = wearing(), outfitsOf(current)
-        c.outfitBefore = c.outfit
-    end
+    local c = { arriving = ask.arriving, outfits = {}, distance = 3.2 }
     choosing = c
-    local waited = 0
-    while not pageReady do
-        if waited >= PAGE_MS then
-            choosing = nil
-            Log.warn("the character page didn't load: keeping the current character")
-            return
+    -- A story save can start them in a car, which the core takes them out of.
+    if not within(c.arriving and RESTORE_MS or 0, onFoot) then
+        choosing = nil
+        return say(c.arriving and "Get on foot, then use /character to choose who you are and where to start."
+            or "You can only change character on foot.")
+    end
+    if not within(PAGE_MS, function() return pageReady end) then
+        choosing = nil
+        Log.warn("the character page didn't load: making last time's choice again")
+        if c.arriving and ask.model and ask.spot and become(ask.model, ask.outfit) then
+            Net.toServer("spawn:chosen", ask.model, wearing() or ask.outfit, ask.spot)
         end
-        Thread.sleep(100)
-        waited = waited + 100
+        return
+    end
+    if ask.model and (not c.arriving or become(ask.model, ask.outfit)) then
+        c.model, c.outfit, c.outfits = ask.model, wearing(), outfitsOf(ask.model)
+    end
+    if c.arriving and c.model then
+        Thread.sleep(SETTLE_MS)
+    end
+    if choosing ~= c then
+        return
+    end
+    if not c.arriving then
+        c.before, c.outfitBefore = c.model, c.outfit
     end
     local ok, err = pcall(function()
         hold(true)
+        local ped = PLAYER.PlayerPedId()
         c.at = ENTITY.GetEntityCoords(ped, true)
         c.front = ENTITY.GetEntityHeading(ped)
         c.cam = CAM.CreateCamera(Hash.joaat("DEFAULT_SCRIPTED_CAMERA"), true)
@@ -177,7 +247,16 @@ local function choose(current)
         -- Choosing works without the camera.
         Log.warn("the character camera: " .. tostring(err))
     end
-    UI.send({ type = "choose", current = current, outfit = c.outfit, outfits = c.outfits })
+    UI.send({
+        type = "choose",
+        arriving = c.arriving,
+        current = c.model,
+        outfit = c.outfit,
+        outfits = c.outfits,
+        spot = ask.spot,
+        last = ask.last,
+        spots = ask.spots,
+    })
     UI.focus(true)
     cover(false)
 end
@@ -207,9 +286,15 @@ end
 
 function pageDid.play(data)
     local c = choosing
-    if c and not c.busy and c.model and c.model == data.model then
+    if not c or c.busy or not c.model or c.model ~= data.model then
+        return
+    end
+    if not c.arriving then
         finish()
         Net.toServer("spawn:chosen", c.model, c.outfit)
+    elseif type(data.spot) == "string" then
+        finish(true)
+        Net.toServer("spawn:chosen", c.model, c.outfit, data.spot)
     end
 end
 
@@ -237,8 +322,13 @@ Events.on("ui:message", function(_, data)
     end
 end)
 
-Events.on("player:died", finish)
-Events.on("resource:stopping", finish)
+Events.on("player:died", function()
+    finish()
+end)
+Events.on("resource:stopping", function()
+    finish()
+    pcall(hold, false)
+end)
 
 -- Arriving -----------------------------------------------------------------
 
@@ -252,43 +342,76 @@ end
 Events.on("player:spawned", function()
     Net.toServer("spawn:ready")
     Thread.sleep(RESTORE_MS)
-    cover(false)
-end)
-
-Events.on("spawn:choose", function(_, current)
-    choose(type(current) == "string" and current or nil)
-    cover(false)
-end)
-
-Events.on("spawn:restore", function(_, model, outfit)
-    local function become(dressed)
-        local ok, err = pcall(function()
-            LocalPlayer.setModel(keyOf(model), dressed)
-        end)
-        if not ok then
-            Log.warn(("can't be %s again%s: %s"):format(model, dressed and " in the same outfit" or "", tostring(err)))
-        end
-        return ok
+    if not travelling then
+        cover(false)
     end
-    -- One that isn't saved yet arrives as a null, which isn't nil.
-    outfit = math.type(outfit) == "integer" and outfit or nil
-    -- In other clothes rather than as someone else.
-    local ok = become(outfit) or (outfit and become(nil))
-    Net.toServer("spawn:restored", ok and wearing() or nil)
 end)
+
+Events.on("spawn:choose", function(_, ask)
+    choose(ask)
+    if not choosing then
+        cover(false)
+    end
+end)
+
+-- Whether they are within 5 m of `to`, whatever the height if it has none.
+local function near(to)
+    local at = ENTITY.GetEntityCoords(PLAYER.PlayerPedId(), true)
+    return (at.x - to.x) ^ 2 + (at.y - to.y) ^ 2 + (to.z and (at.z - to.z) ^ 2 or 0) < 25
+end
 
 -- The server has sent them to their place; a far one holds them until the
 -- ground there has loaded.
 Events.on("spawn:placed", function(_, pos)
-    local waited = 0
-    while pos and waited < RESTORE_MS do
-        local at = ENTITY.GetEntityCoords(PLAYER.PlayerPedId(), true)
-        if (at.x - pos.x) ^ 2 + (at.y - pos.y) ^ 2 < 25 then
-            break
+    pcall(within, RESTORE_MS, function()
+        return near({ x = pos.x, y = pos.y })
+    end)
+    Thread.sleep(2000)
+    reveal()
+end)
+
+-- The ground's height below `height`, or nil if none is found.
+local function ground(x, y, height)
+    local found, z = MISC.GetGroundZAndNormalFor3dCoord({ x = x, y = y, z = height })
+    return found and z or nil
+end
+
+local function findGround(x, y)
+    for i, height in ipairs(HEIGHTS) do
+        Net.toServer("spawn:height", height)
+        local z
+        within(i < #HEIGHTS and SEARCH_MS or LAST_MS, function()
+            -- The core lets go of a player once it thinks they have landed.
+            ENTITY.FreezeEntityPosition(PLAYER.PlayerPedId(), true)
+            STREAMING.RequestCollisionAtCoord({ x = x, y = y, z = height })
+            -- Not from afar: what is loaded there may not be the ground.
+            -- From the top first: they may be below the ground by now.
+            z = near({ x = x, y = y }) and (ground(x, y, PROBE) or ground(x, y, height)) or nil
+            return z ~= nil
+        end)
+        if z then
+            return z
         end
-        Thread.sleep(100)
-        waited = waited + 100
     end
-    Thread.sleep(pos and 2000 or 0)
-    cover(false)
+end
+
+-- The place they picked has no height: find the ground there.
+Events.on("spawn:land", function(_, x, y)
+    local ok, z = pcall(findGround, x, y)
+    if not ok then
+        Log.warn("finding the ground: " .. tostring(z))
+    end
+    z = ok and z or nil
+    if z then
+        Net.toServer("spawn:height", z + STAND)
+        pcall(within, ARRIVE_MS, function()
+            ENTITY.FreezeEntityPosition(PLAYER.PlayerPedId(), true)
+            return near({ x = x, y = y, z = z + STAND })
+        end)
+    else
+        say("That spawn point couldn't be loaded.")
+    end
+    Net.toServer("spawn:landed", z ~= nil)
+    Thread.sleep(1000)
+    reveal()
 end)
