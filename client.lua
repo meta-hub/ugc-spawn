@@ -23,9 +23,11 @@ local choosing           -- the open selection, or nil
 local travelling = false -- on the way to the place picked, behind the cover
 
 -- This resource owns the player's character while it is running.
+local storyWheel = Hash.joaat("INPUT_CHARACTER_WHEEL")
 local storySwitch = Hash.joaat("INPUT_SWITCH_CHARACTER")
 Thread.spawn(function()
     while true do
+        PAD.DisableControlAction(0, storyWheel, false)
         PAD.DisableControlAction(0, storySwitch, false)
         Thread.sleep(0)
     end
