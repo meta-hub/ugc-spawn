@@ -27,8 +27,10 @@ local storyWheel = Hash.joaat("INPUT_CHARACTER_WHEEL")
 local storySwitch = Hash.joaat("INPUT_SWITCH_CHARACTER")
 Thread.spawn(function()
     while true do
-        PAD.DisableControlAction(0, storyWheel, false)
-        PAD.DisableControlAction(0, storySwitch, false)
+        -- The switch itself can be blocked while the related wheel action
+        -- still opens. Include the related actions in the block.
+        PAD.DisableControlAction(0, storyWheel, true)
+        PAD.DisableControlAction(0, storySwitch, true)
         Thread.sleep(0)
     end
 end)
