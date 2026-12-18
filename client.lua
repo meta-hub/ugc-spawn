@@ -7,6 +7,10 @@
 local RESTORE_MS = 20000 -- longest the cover stays after arriving
 local PAGE_MS = 10000    -- longest to wait for the page to load
 local SETTLE_MS = 500    -- for a new body to find its feet
+-- A PC short of memory can take minutes after the loading screen to bring in
+-- the world, and characters can't be made until it has (N186).
+local WORLD_MS = 300000  -- longest to wait for the world around them
+local STEADY_MS = 1000   -- and how long it must stay loaded
 
 -- Finding the ground at a spawn point without a height, as /tpw does: it only
 -- loads for a player near it, so they come down in steps until it is there.
@@ -21,6 +25,7 @@ local STEP_MS = 100
 local pageReady = false
 local choosing           -- the open selection, or nil
 local travelling = false -- on the way to the place picked, behind the cover
+local waiting = false    -- for the world, behind the cover
 
 -- This resource owns the player's character while it is running.
 local storyWheel = Hash.joaat("INPUT_CHARACTER_WHEEL")
@@ -70,6 +75,22 @@ end
 
 local function say(text)
     Events.emit("chat:add", { author = "server", text = text })
+end
+
+-- Whether the world around the player has loaded. A check the game can't
+-- answer counts as loaded, so it never keeps them waiting.
+local function worldThere()
+    local ok, there = pcall(function()
+        local ped = PLAYER.PlayerPedId()
+        return ENTITY.HasCollisionLoadedAroundEntity(ped)
+    end)
+    if ok and not there then
+        return false
+    end
+    local known, stuck = pcall(function()
+        return ENTITY.IsEntityWaitingForWorldCollision(PLAYER.PlayerPedId())
+    end)
+    return not (known and stuck)
 end
 
 -- The selection ------------------------------------------------------------
@@ -163,7 +184,13 @@ local function change(c, model, outfit)
             end
             shown(c)
         else
-            UI.send({ type = "failed", model = now.model, outfit = now.outfit, error = tostring(err) })
+            UI.send({
+                type = "failed",
+                model = now.model,
+                outfit = now.outfit,
+                error = tostring(err),
+                loading = not worldThere(),
+            })
         end
     end
     c.busy = false
@@ -203,6 +230,28 @@ local function become(model, outfit)
     return ok
 end
 
+-- Waits behind the cover, saying so, until the world has been there a moment.
+local function awaitWorld(c)
+    if worldThere() then
+        return
+    end
+    waiting = true
+    cover(true)
+    UI.send({ type = "loading" })
+    local waited, steady = 0, 0
+    while choosing == c and steady < STEADY_MS and waited < WORLD_MS do
+        Thread.sleep(STEP_MS)
+        waited = waited + STEP_MS
+        steady = worldThere() and steady + STEP_MS or 0
+    end
+    waiting = false
+    if steady < STEADY_MS then
+        Log.warn(("the world hadn't loaded after %d s: choosing anyway"):format(waited // 1000))
+    else
+        Log.info(("the world loaded %.1f s after arriving"):format(waited / 1000))
+    end
+end
+
 -- `ask` is what server.lua's `ask` sends: what they chose last, and from what.
 -- While `arriving` they must choose, and pick a spawn point too.
 local function choose(ask)
@@ -211,6 +260,12 @@ local function choose(ask)
     end
     local c = { arriving = ask.arriving, outfits = {}, distance = 3.2 }
     choosing = c
+    if c.arriving then
+        awaitWorld(c)
+        if choosing ~= c then
+            return
+        end
+    end
     -- A story save can start them in a car, which the core takes them out of.
     if not within(c.arriving and RESTORE_MS or 0, onFoot) then
         choosing = nil
@@ -346,7 +401,7 @@ end
 Events.on("player:spawned", function()
     Net.toServer("spawn:ready")
     Thread.sleep(RESTORE_MS)
-    if not travelling then
+    if not travelling and not waiting then
         cover(false)
     end
 end)

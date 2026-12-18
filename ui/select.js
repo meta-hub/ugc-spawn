@@ -1,5 +1,5 @@
-// The character and spawn point page. Lua sends what to show (cover, choose,
-// shown, failed, travel, hide); the page answers with preview, turn, play and
+// The character and spawn point page. Lua sends what to show (cover, loading,
+// choose, shown, failed, travel, hide); the page answers with preview, turn, play and
 // cancel.
 const $ = id => document.getElementById(id)
 const cover = $("cover"), stage = $("stage"), panel = $("panel"), search = $("search")
@@ -510,9 +510,17 @@ ugc.onMessage(message => {
             if (settled()) say("")
             refresh()
             break
+        case "loading":
+            cover.hidden = $("trip").hidden = false
+            $("trip-who").textContent = "Almost there"
+            $("trip-where").textContent = "Loading the world"
+            break
         case "failed":
             if (message.model === picked && (message.outfit ?? null) === pickedOutfit) {
-                say(`That ${pickedOutfit === null ? "character" : "outfit"} can't be used.`, true)
+                const what = pickedOutfit === null ? "character" : "outfit"
+                say(message.loading
+                    ? `The world is still loading: try that ${what} again in a moment.`
+                    : `That ${what} can't be used.`, true)
             }
             console.warn(`${message.model}: ${message.error}`)
             break
