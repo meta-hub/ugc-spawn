@@ -10,7 +10,7 @@ local SETTLE_MS = 500    -- for a new body to find its feet
 -- A PC short of memory can take minutes after the loading screen to bring in
 -- the world, and characters can't be made until it has (N186).
 local WORLD_MS = 300000  -- longest to wait for the world around them
-local STEADY_MS = 1000   -- and how long it must stay loaded
+local STEADY_MS = 2500   -- settle the core player handover before restoring a saved character
 
 -- Finding the ground at a spawn point without a height, as /tpw does: it only
 -- loads for a player near it, so they come down in steps until it is there.
@@ -164,7 +164,7 @@ local function change(c, model, outfit)
         local ok, err = pcall(function()
             LocalPlayer.setModel(keyOf(now.model), now.outfit)
         end)
-        if ok and choosing == c and not c.wanted then
+        if ok and choosing == c then
             -- Bodies differ in height: left free, this one is put on the
             -- ground, and the camera follows its middle.
             Thread.sleep(SETTLE_MS)
@@ -232,9 +232,8 @@ end
 
 -- Waits behind the cover, saying so, until the world has been there a moment.
 local function awaitWorld(c)
-    if worldThere() then
-        return
-    end
+    -- Even if collision is already loaded, the core has just handed the
+    -- player to its initial ped. Give the engine time to retire that handover.
     waiting = true
     cover(true)
     UI.send({ type = "loading" })
