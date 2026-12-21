@@ -122,6 +122,7 @@ local function finish(leaving)
     if not c then
         return
     end
+    pcall(LocalPlayer.previewAppearance, false)
     travelling = leaving == true
     UI.focus(false)
     UI.send({ type = travelling and "travel" or "hide" })
@@ -259,6 +260,8 @@ local function choose(ask)
     end
     local c = { arriving = ask.arriving, outfits = {}, distance = 3.2 }
     choosing = c
+    -- Keep the last published appearance until the choice is confirmed.
+    pcall(LocalPlayer.previewAppearance, true)
     if c.arriving then
         awaitWorld(c)
         if choosing ~= c then
@@ -268,6 +271,7 @@ local function choose(ask)
     -- A story save can start them in a car, which the core takes them out of.
     if not within(c.arriving and RESTORE_MS or 0, onFoot) then
         choosing = nil
+        pcall(LocalPlayer.previewAppearance, false)
         return say(c.arriving and "Get on foot, then use /character to choose who you are and where to start."
             or "You can only change character on foot.")
     end
@@ -277,6 +281,7 @@ local function choose(ask)
         if c.arriving and ask.model and ask.spot and become(ask.model, ask.outfit) then
             Net.toServer("spawn:chosen", ask.model, wearing() or ask.outfit, ask.spot)
         end
+        pcall(LocalPlayer.previewAppearance, false)
         return
     end
     if ask.model and (not c.arriving or become(ask.model, ask.outfit)) then
@@ -368,7 +373,7 @@ function pageDid.cancel()
             Thread.sleep(50)
         end
     end
-    if choosing == c then
+    if choosing == c and c.model == c.before and (not c.outfitBefore or c.outfit == c.outfitBefore) then
         finish()
     end
 end
@@ -385,6 +390,7 @@ Events.on("player:died", function()
 end)
 Events.on("resource:stopping", function()
     finish()
+    pcall(LocalPlayer.previewAppearance, false)
     pcall(hold, false)
 end)
 
