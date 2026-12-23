@@ -2,7 +2,7 @@
 -- (ui/select.html) covers the game while it loads, then offers the choice with
 -- last time's already made, and covers the trip to the place picked. Without
 -- the page host (a headless client) last time's choice is made again; a new
--- player keeps the server's spawn model and place.
+-- player keeps the character and place their game gave them.
 
 local RESTORE_MS = 20000 -- longest the cover stays after arriving
 local PAGE_MS = 10000    -- longest to wait for the page to load
