@@ -1,4 +1,4 @@
--- Who each player is and where they start. Their game puts them in the world
+-- Who each player is and where they start. Their game puts them in
 -- the world; then they choose a character and one of SPAWNS (spawns.lua), or
 -- the place they left. One record per player identity keeps the choice, to
 -- offer it again on the next visit.
